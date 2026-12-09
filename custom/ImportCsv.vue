@@ -58,6 +58,7 @@ import type { Cell, Row, Worksheet } from 'exceljs';
 import { Dialog, Modal, Spinner } from '@/afcl';
 import { IconUpload } from '@iconify-prerendered/vue-lucide';
 import { useI18n } from 'vue-i18n';
+import { unescapeFormula } from './csvFormulas';
 
 
 const { t } = useI18n();
@@ -174,6 +175,7 @@ async function parseCsv(file: File) {
     header: true,
     skipEmptyLines: true,
     // Do not enable dynamicTyping: values such as string IDs must remain strings.
+    transform: unescapeFormula,
   });
 
   if (results.errors.length > 0) {

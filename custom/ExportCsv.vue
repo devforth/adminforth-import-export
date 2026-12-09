@@ -39,6 +39,7 @@ import { useFiltersStore } from '@/stores/filters';
 import adminforth from '@/adminforth';
 import Papa from 'papaparse';
 import { useI18n } from 'vue-i18n';
+import { FORMULA_START_RE } from './csvFormulas';
 
 const { t } = useI18n();
 const filtersStore = useFiltersStore();
@@ -208,6 +209,8 @@ async function exportFile(select: string) {
         quotes: resp.columnsToForceQuote,
         quoteChar: '"',
         escapeChar: '"',
+        // Papa's own default regex misses a multi-line cell
+        escapeFormulae: FORMULA_START_RE,
       });
       downloadFile(csvContent, `${filenameBase}.csv`, 'text/csv;charset=utf-8');
     }

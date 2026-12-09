@@ -19,6 +19,8 @@ const CANCELLATION_CHECK_INTERVAL_MS = 2000;
 const DOWNLOAD_URL_EXPIRES_IN_SECONDS = 3600;
 /** Excel's worksheet limit includes the header row. */
 const MAX_XLSX_DATA_ROWS_PER_SHEET = 1_048_575;
+/** A CSV cell starting with one of these is run as a formula by Excel and Google Sheets, the same rule as custom/csvFormulas.ts. */
+const FORMULA_START_RE = /^[=+\-@\t\r]/;
 
 type TaskState = {
   filters: any;
@@ -73,6 +75,10 @@ function serializeCsvRow(columns: AdminForthResourceColumn[], row: Record<string
     }
     if (value instanceof Date) {
       return value.toISOString();
+    }
+    if (typeof value === 'string' && FORMULA_START_RE.test(value)) {
+      // the leading ' makes a spreadsheet open the cell as text, the import takes it off
+      return `'${value}`;
     }
     return `${value}`;
   });
