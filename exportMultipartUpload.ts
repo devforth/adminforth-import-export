@@ -397,8 +397,7 @@ export async function startExport(
   const fileFormat = plugin.options.fileFormat ?? 'csv';
 
   const fileName = `export-${resourceId}-${new Date().toISOString()}.${fileFormat}`;
-  // job id is not known before the job is created, so the timestamped name is what makes the key unique
-  const fileKey = `adminforth-import-export/${resourceId}/${fileName}`;
+  const fileKey = `adminforth-import-export/${resourceId}/${crypto.randomUUID()}/${fileName}`;
 
   const jobId = await backgroundJobsPlugin.startNewJob(
     `Export ${resourceId} to ${fileFormat.toUpperCase()}`,
