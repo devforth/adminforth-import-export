@@ -4,6 +4,9 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -28,12 +31,12 @@
     "adminforth": "^4.22.0"
   },
   "devDependencies": {
-    "@adminforth/background-jobs": "^1.18.4",
-    "@types/node": "^22.10.7",
-    "adminforth": "^4.22.0",
-    "semantic-release": "^24.2.1",
+    "@adminforth/background-jobs": "^2.1.0",
+    "@types/node": "^22.20.7",
+    "adminforth": "^4.28.3",
+    "semantic-release": "^25.0.9",
     "semantic-release-slack-bot": "^4.0.2",
-    "typescript": "^5.7.3"
+    "typescript": "^7.0.2"
   },
   "release": {
     "plugins": [
@@ -61,9 +64,9 @@
     ]
   },
   "dependencies": {
-    "csv": "^6.6.1",
+    "csv": "^6.6.4",
     "exceljs": "^4.4.0",
-    "p-limit": "^7.3.0",
-    "zod": "^4.3.6"
+    "p-limit": "^7.3.3",
+    "zod": "^4.6.7"
   }
 }
