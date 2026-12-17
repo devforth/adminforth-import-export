@@ -342,6 +342,10 @@ export default class ImportExport extends AdminForthPlugin {
     server.endpoint({
       method: 'POST',
       path: `/plugin/${this.pluginInstanceId}/export-csv`,
+      agent: {
+        onlyReadsData: true,
+        callsExternalServices: false,
+      },
       request_schema: exportCsvBodySchema,
       handler: async ({ body, adminUser, headers }) => {
         const { filters, sort, selectedIds } = body as z.infer<typeof exportCsvBodySchema>;
@@ -377,7 +381,7 @@ export default class ImportExport extends AdminForthPlugin {
       server.endpoint({
         method: 'POST',
         path: `/plugin/${this.pluginInstanceId}/import-csv`,
-        agent: { requiresHumanApproval: true },
+        agent: { requiresHumanApproval: true, callsExternalServices: false },
         request_schema: importCsvBodySchema,
         handler: async ({ body, adminUser, query, headers, cookies, requestUrl, response }) => {
           const { data } = body as z.infer<typeof importCsvBodySchema>;
@@ -406,6 +410,10 @@ export default class ImportExport extends AdminForthPlugin {
       server.endpoint({
         method: 'POST',
         path: `/plugin/${this.pluginInstanceId}/import-csv-new-only`,
+        agent: {
+          requiresHumanApproval: false,
+          callsExternalServices: false,
+        },
         request_schema: importCsvBodySchema,
         handler: async ({ body, adminUser, query, headers, cookies, requestUrl, response }) => {
           const { data } = body as z.infer<typeof importCsvBodySchema>;
@@ -431,6 +439,10 @@ export default class ImportExport extends AdminForthPlugin {
       server.endpoint({
         method: 'POST',
         path: `/plugin/${this.pluginInstanceId}/check-records`,
+        agent: {
+          onlyReadsData: true,
+          callsExternalServices: false,
+        },
         request_schema: importCsvBodySchema,
         handler: async ({ body, adminUser }) => {
           const { data } = body as z.infer<typeof importCsvBodySchema>;
@@ -457,6 +469,10 @@ export default class ImportExport extends AdminForthPlugin {
     server.endpoint({
       method: 'POST',
       path: `/plugin/${this.pluginInstanceId}/start-export-job`,
+      agent: {
+        requiresHumanApproval: false,
+        callsExternalServices: true,
+      },
       request_schema: startExportJobBodySchema,
       handler: async ({ body, adminUser, headers }) => {
         const { filters, sort, selectedIds, totalRows } = body as z.infer<typeof startExportJobBodySchema>;
@@ -514,6 +530,10 @@ export default class ImportExport extends AdminForthPlugin {
     server.endpoint({
       method: 'POST',
       path: `/plugin/${this.pluginInstanceId}/export-job-download-url`,
+      agent: {
+        onlyReadsData: true,
+        callsExternalServices: true,
+      },
       request_schema: exportDownloadUrlBodySchema,
       handler: async ({ body, adminUser }) => {
         const { jobId } = body as z.infer<typeof exportDownloadUrlBodySchema>;
