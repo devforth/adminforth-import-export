@@ -52,7 +52,7 @@ function importedValueIsUnchanged(imported: unknown, stored: unknown): boolean {
   if (isEmptyCell(imported) && isEmptyCell(stored)) {
     return true;
   }
-  return JSON.stringify(imported) === JSON.stringify(stored);
+  return JSON.stringify(imported) === JSON.stringify(stored) || (typeof stored === 'number' && !isEmptyCell(imported) && Number(imported) === stored);
 }
 
 export default class ImportExport extends AdminForthPlugin {
@@ -76,20 +76,20 @@ export default class ImportExport extends AdminForthPlugin {
       if (resourceCol.backendOnly) {
         errors.push(`Column '${col}' is backend only and cannot be imported.`);
       }
-      if (resourceCol.enum && !resourceCol.enum.some(e => e.value === row[col])) {
+      if (resourceCol.enum && (!isEmptyCell(row[col]) || resourceCol.required?.create || resourceCol.required?.edit) && ![row[col]].flat().every(v => resourceCol.enum!.some(e => e.value === v))) {
         errors.push(`Column '${col}' has an enum of [${resourceCol.enum.map(e => e.label).join(', ')}] but got value '${row[col]}'.`);
       }
     }
     return errors;
   }
 
-  private tryToAuditLogAction(actionName: 'import' | 'export', actionDetails: string, adminUser: AdminUser, headers?: Record<string, string> ) {
+  private async tryToAuditLogAction(actionName: 'import' | 'export', actionDetails: string, adminUser: AdminUser, headers?: Record<string, string> ) {
     if (!this.auditLogPlugin) {
       console.warn('AuditLogPlugin not found, skipping audit log for action:', actionDetails);
       return;
     }
     try {
-      this.auditLogPlugin.logCustomAction({
+      await this.auditLogPlugin.logCustomAction({
         resourceId: this.resourceConfig.resourceId,
         recordId: null,
         actionId: actionName,

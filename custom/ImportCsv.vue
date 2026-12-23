@@ -178,6 +178,7 @@ async function parseCsv(file: File) {
     transform: unescapeFormula,
   });
 
+  results.errors = results.errors.filter((e) => e.code !== 'UndetectableDelimiter');
   if (results.errors.length > 0) {
     const firstError = results.errors[0];
     const row = typeof firstError.row === 'number' ? firstError.row + 1 : '?';
