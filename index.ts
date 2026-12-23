@@ -250,7 +250,7 @@ export default class ImportExport extends AdminForthPlugin {
 
       this.options.exportViaUpload.storageAdapter.setupLifecycle(
         `${this.resourceConfig.resourceId}-${this.pluginInstanceId}`
-      );
+      )?.catch((e) => console.error('Failed to set up the storage for exportViaUpload:', e));
 
       backgroundJobsPlugin.registerTaskHandler({
         jobHandlerName: `${EXPORT_CSV_JOB_HANDLER_NAME}-${this.pluginInstanceId}`,
@@ -959,7 +959,7 @@ export default class ImportExport extends AdminForthPlugin {
 
   private coerceValue(resourceCol: AdminForthResourceColumn | undefined, val: unknown): unknown {
     if (!resourceCol || val === '') {
-      return val;
+      return val === '' && (resourceCol?.type === AdminForthDataTypes.JSON || resourceCol?.isArray?.enabled) ? null : val;
     }
 
     if (
@@ -971,7 +971,7 @@ export default class ImportExport extends AdminForthPlugin {
 
     if (resourceCol.type === AdminForthDataTypes.BOOLEAN) {
       if (typeof val === 'string') {
-        return val.toLowerCase() === 'true' || val === '1';
+        return ['true', '1', 'yes', 'y', 't', 'on'].includes(val.toLowerCase()) || (['false', '0', 'no', 'n', 'f', 'off'].includes(val.toLowerCase()) ? false : val);
       }
       return val === 1 || val === true;
     }

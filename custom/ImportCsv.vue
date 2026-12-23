@@ -170,8 +170,18 @@ async function prepareImport(rows: Record<string, unknown>[], formatLabel: strin
   confirmDialog.value?.open();
 }
 
+async function readCsvText(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bom = `${bytes[0]},${bytes[1]}`;
+  try {
+    return new TextDecoder(bom === '255,254' ? 'utf-16le' : bom === '254,255' ? 'utf-16be' : 'utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('The file is not UTF-8. Save it as "CSV UTF-8" and try again.');
+  }
+}
+
 async function parseCsv(file: File) {
-  const results = Papa.parse<Record<string, string>>(await file.text(), {
+  const results = Papa.parse<Record<string, string>>(await readCsvText(file), {
     header: true,
     skipEmptyLines: true,
     // Do not enable dynamicTyping: values such as string IDs must remain strings.
