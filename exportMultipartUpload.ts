@@ -137,7 +137,7 @@ function getJobsResourceMeta(backgroundJobsPlugin: BackgroundJobsPlugin): { reso
 }
 
 //✅
-async function getJobRecord(plugin: ImportExportPlugin, jobId: string): Promise<Record<string, any> | null> {
+async function getJobRecord(plugin: ImportExportPlugin, jobId: string | number): Promise<Record<string, any> | null> {
   const backgroundJobsPlugin = getBackgroundJobsPlugin(plugin);
   const { resourceId, pkColumn } = getJobsResourceMeta(backgroundJobsPlugin);
   return await plugin.adminforth.resource(resourceId).get(Filters.EQ(pkColumn, jobId));
@@ -424,12 +424,13 @@ export async function startExport(
  */
 export async function getExportDownloadUrl(
   plugin: ImportExportPlugin,
-  jobId: string,
+  jobId: string | number,
   adminUser: AdminUser
 ): Promise<{ ok: boolean; url?: string; fileName?: string; error?: string }> {
   const backgroundJobsPlugin = getBackgroundJobsPlugin(plugin);
 
-  const jobRecord = await getJobRecord(plugin, jobId);
+  const pkType = backgroundJobsPlugin.resourceConfig.columns.find((col) => col.primaryKey)!.type;
+  const jobRecord = await getJobRecord(plugin, pkType === AdminForthDataTypes.STRING || pkType === AdminForthDataTypes.TEXT ? String(jobId) : jobId);
   if (!jobRecord) {
     return { ok: false, error: 'Export job not found' };
   }

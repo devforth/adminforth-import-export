@@ -35,7 +35,7 @@ const startExportJobBodySchema = z.object({
 }).strict();
 
 const exportDownloadUrlBodySchema = z.object({
-  jobId: z.string(),
+  jobId: z.union([z.string(), z.number()]),
 }).strict();
 
 const importCsvBodySchema = z.object({
@@ -208,6 +208,10 @@ export default class ImportExport extends AdminForthPlugin {
       });
     }
 
+    if (this.options.exportViaUpload) {
+      // the job window finds the view by its name, so it has to be in the panel build
+      (adminforth.config.componentsToExplicitRegister ??= []).push({ file: this.componentPath('ExportCsvJobViewComponent.vue') });
+    }
 
     // simply modify resourceConfig or adminforth.config. You can get access to plugin options via this.options;
   }
