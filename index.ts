@@ -48,11 +48,27 @@ function isEmptyCell(value: unknown): boolean {
 }
 
 /** JSON and array columns come back from the CSV parsed, so values are compared by content. */
-function importedValueIsUnchanged(imported: unknown, stored: unknown): boolean {
+function importedValueIsUnchanged(imported: unknown, stored: unknown, type?: AdminForthDataTypes): boolean {
   if (isEmptyCell(imported) && isEmptyCell(stored)) {
     return true;
   }
-  return JSON.stringify(imported) === JSON.stringify(stored) || (typeof stored === 'number' && !isEmptyCell(imported) && Number(imported) === stored);
+  // Postgres returns BIGINT and NUMERIC as text
+  const isNumber = typeof stored === 'number'
+    || (typeof imported === 'number' && (type === AdminForthDataTypes.INTEGER || type === AdminForthDataTypes.FLOAT));
+  return JSON.stringify(imported) === JSON.stringify(stored) || (isNumber && !isEmptyCell(imported) && !isEmptyCell(stored) && Number(imported) === Number(stored));
+}
+
+/** An older core or MongoDB connector rounds or refuses such text, and ClickHouse shows it rounded, so there it stays a number. */
+function keepsLongIntegers(connector: any, column: AdminForthResourceColumn): boolean {
+  if (/Int\d/.test(column._underlineType ?? '')) {
+    return false;
+  }
+  try {
+    const values = connector.getPrimaryKeyValues({ columns: [{ ...column, primaryKey: true }] }, '9007199254740993');
+    return String(values[column.name]) === '9007199254740993';
+  } catch {
+    return false;
+  }
 }
 
 export default class ImportExport extends AdminForthPlugin {
@@ -756,6 +772,7 @@ export default class ImportExport extends AdminForthPlugin {
     let updatedCount = 0;
     const limit = pLimit(100);
     const connector = this.adminforth.connectors[resource.dataSource];
+    const columnTypes = new Map(resourceColumns.map((col) => [col.name, col.type]));
 
     await Promise.all(rows.map((row) => limit(async () => {
       try {
@@ -770,7 +787,11 @@ export default class ImportExport extends AdminForthPlugin {
           // only the cells the file changes are written, so exported columns hidden from the edit
           // form, like the primary key or a creation date, pass when they come back unchanged
           const updates = Object.fromEntries(
-            Object.entries(row).filter(([field, value]) => !importedValueIsUnchanged(value, oldRecord[field]))
+            Object.entries(row).filter(([field, value]) => {
+              // a rounded key can belong to another record
+              const isRoundedKey = field === primaryKeyColumn!.name && !Number.isSafeInteger(value);
+              return !importedValueIsUnchanged(value, oldRecord[field], isRoundedKey ? undefined : columnTypes.get(field));
+            })
           );
           if (Object.keys(updates).length > 0) {
             const { error } = await this.importWriter({ adminUser, extra, oldRecord }).update(recordId, updates);
@@ -970,7 +991,16 @@ export default class ImportExport extends AdminForthPlugin {
       (resourceCol.type === AdminForthDataTypes.INTEGER
         || resourceCol.type === AdminForthDataTypes.FLOAT)
     ) {
-      return +(val as string);
+      const number = +(val as string);
+      // a JS number rounds integers past 2^53
+      if (
+        resourceCol.type === AdminForthDataTypes.INTEGER && !Number.isSafeInteger(number)
+        && typeof val === 'string' && /^\s*-?\d+\s*$/.test(val)
+        && keepsLongIntegers(this.adminforth.connectors[this.resourceConfig.dataSource], resourceCol)
+      ) {
+        return BigInt(val).toString();
+      }
+      return number;
     }
 
     if (resourceCol.type === AdminForthDataTypes.BOOLEAN) {
