@@ -246,7 +246,7 @@ export default class ImportExport extends AdminForthPlugin {
     }
 
     if (this.options.exportViaUpload) {
-      const backgroundJobsPlugin = adminforth.getPluginByClassName<BackgroundJobsPlugin>('BackgroundJobsPlugin');
+      const backgroundJobsPlugin = adminforth.getPluginsByClassName('BackgroundJobsPlugin').length && adminforth.getPluginByClassName<BackgroundJobsPlugin>('BackgroundJobsPlugin');
 
       if (!backgroundJobsPlugin) {
         throw new Error(`BackgroundJobsPlugin is required for export of big dataset to work, please add it to your plugins`);
@@ -991,6 +991,7 @@ export default class ImportExport extends AdminForthPlugin {
       (resourceCol.type === AdminForthDataTypes.INTEGER
         || resourceCol.type === AdminForthDataTypes.FLOAT)
     ) {
+      if (val === null || !String(val).trim()) return null; // Number(null) and Number(' ') are 0
       const number = +(val as string);
       // a JS number rounds integers past 2^53
       if (

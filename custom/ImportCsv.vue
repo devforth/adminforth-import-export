@@ -128,7 +128,7 @@ async function postData(data: Record<string, unknown[]>) {
   adminforth.alert({
     message: `Imported ${resp.importedCount || 0} records. Updated ${resp.updatedCount || 0} records. ${resp.errors?.length ? `First error: ${resp.errors[0]}` : ''}`,
     variant: resp.errors?.length ? (
-      resp.importedCount ? 'warning' : 'danger'
+      resp.importedCount || resp.updatedCount ? 'warning' : 'danger'
     ) : 'success'
   });
 

@@ -152,7 +152,7 @@ async function resolveJobAdminUser(plugin: ImportExportPlugin, jobId: string): P
     const usersResource = plugin.adminforth.config.resources.find(
       (res) => res.resourceId === authConfig?.usersResourceId,
     );
-    if (!pk || !usersResource) {
+    if (pk === null || pk === undefined || pk === '' || !usersResource) {
       return undefined;
     }
     const usersPkColumn = usersResource.columns.find((col) => col.primaryKey)!.name;
@@ -331,7 +331,8 @@ export async function runExportCsvJob(
         }
       }
 
-      const isLastChunk = fetchedCount < chunkSize;
+      // a list hook of the resource may drop records, so a short chunk alone does not mean the end
+      const isLastChunk = fetchedCount < chunkSize && offset + chunkSize >= await reader.count(chunkFilters());
       if (!isLastChunk && now - lastProgressPublishedAt >= PROGRESS_PUBLISH_INTERVAL_MS) {
         lastProgressPublishedAt = now;
         await backgroundJobsPlugin.setJobStateField(jobId, 'exportedRows', exportedRows);
