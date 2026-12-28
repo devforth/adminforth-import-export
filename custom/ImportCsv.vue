@@ -4,7 +4,7 @@
       'flex items-center gap-2 cursor-pointer',
       checkProgress ? 'opacity-50 pointer-events-none' : ''
     ]">
-    <IconUpload class="w-4 h-4 text-lightInputIconColor dark:text-darkInputIconColor" aria-hidden="true" />
+    <IconUpload class="w-4 h-4 text-text-muted" aria-hidden="true" />
     {{ fileFormat === 'xlsx' ? $t('Import from Excel') : $t('Import from CSV') }}
   </div>
 

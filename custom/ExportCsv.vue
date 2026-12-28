@@ -4,17 +4,17 @@
     v-model:open="open"
     placement="left-start"
     class="block -mx-3 -my-2"
-    contentClass="min-w-[10rem]"
+    contentClass="min-w-40"
     @click.stop
   >
     <template #trigger>
       <div class="flex w-full items-center justify-between gap-3 px-3 py-2 cursor-pointer">
         <span class="flex items-center gap-2">
-          <IconDownload class="w-4 h-4 text-lightInputIconColor dark:text-darkInputIconColor" aria-hidden="true" />
+          <IconDownload class="w-4 h-4 text-text-muted" aria-hidden="true" />
           {{ fileFormat === 'xlsx' ? $t('Export to Excel') : $t('Export to CSV') }}
           <Spinner v-if="inProgress" class="w-4 h-4" />
         </span>
-        <IconChevronLeft class="w-4 h-4 shrink-0 text-lightInputIconColor dark:text-darkInputIconColor" aria-hidden="true" />
+        <IconChevronLeft class="w-4 h-4 shrink-0 text-text-muted" aria-hidden="true" />
       </div>
     </template>
 

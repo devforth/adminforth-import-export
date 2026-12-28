@@ -1,22 +1,22 @@
 <template>
   <div class="flex flex-col gap-3 w-full">
-    <div class="flex items-center justify-between gap-4 text-sm text-lightDialogBodyText dark:text-darkDialogBodyText">
+    <div class="flex items-center justify-between gap-4 text-sm text-text-body">
       <span>
         {{ $t('Exported rows') }}:
-        <span class="font-medium tabular-nums text-lightDialogHeaderText dark:text-darkDialogHeaderText">{{ exportedRows.toLocaleString() }}</span>
+        <span class="font-medium tabular-nums text-text">{{ exportedRows.toLocaleString() }}</span>
         <template v-if="totalRows">
           / {{ totalRows.toLocaleString() }}
         </template>
       </span>
-      <span v-if="fileName" class="truncate font-mono text-xs text-lightListTablePaginationHelpText dark:text-darkListTablePaginationHelpText" :title="fileName">
+      <span v-if="fileName" class="truncate font-mono text-xs text-text-muted" :title="fileName">
         {{ fileName }}
       </span>
     </div>
 
-    <p v-if="job.status === 'CANCELLED'" class="text-sm text-lightListTablePaginationHelpText dark:text-darkListTablePaginationHelpText">
+    <p v-if="job.status === 'CANCELLED'" class="text-sm text-text-muted">
       {{ $t('Export was cancelled, the file was not saved.') }}
     </p>
-    <p v-else-if="job.state?.error" class="text-sm text-lightInputErrorColor dark:text-darkInputErrorColor">
+    <p v-else-if="job.state?.error" class="text-sm text-error">
       {{ job.state.error }}
     </p>
 

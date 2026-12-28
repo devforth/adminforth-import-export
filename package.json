@@ -28,7 +28,7 @@
   "license": "MIT",
   "description": "CSV and Excel import/export plugin for adminforth",
   "peerDependencies": {
-    "adminforth": "^4.22.0"
+    "adminforth": "^5.0.0"
   },
   "devDependencies": {
     "@adminforth/background-jobs": "^2.1.0",
