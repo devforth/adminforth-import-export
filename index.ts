@@ -784,6 +784,11 @@ export default class ImportExport extends AdminForthPlugin {
         const recordId = primaryKeyColumn ? row[primaryKeyColumn.name] as string : undefined;
         const oldRecord = recordId ? await connector.getRecordByPrimaryKey(resource, recordId) : null;
         if (oldRecord) {
+          // before the cells are compared, or the result tells the values of records the user cannot see
+          if (adminUser && !(await this.recordsReader(adminUser).count(Filters.EQ(primaryKeyColumn!.name, recordId)))) {
+            errors.push(`Record with ${primaryKeyColumn!.name} ${recordId} not found`);
+            return;
+          }
           // only the cells the file changes are written, so exported columns hidden from the edit
           // form, like the primary key or a creation date, pass when they come back unchanged
           const updates = Object.fromEntries(
