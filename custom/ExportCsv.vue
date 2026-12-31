@@ -42,7 +42,6 @@ import { useI18n } from 'vue-i18n';
 import { FORMULA_START_RE } from './csvFormulas';
 
 const { t } = useI18n();
-const filtersStore = useFiltersStore();
 const coreStore = useCoreStore();
 const inProgress = ref(false);
 const open = ref(false);
@@ -58,7 +57,16 @@ const props = defineProps({
   meta: Object,
   record: Object,
   checkboxes: Array,
+  // an inline list passes its own resource, filters and sort
+  listResource: Object,
+  filtersStore: Object,
+  baseFilters: Array,
 });
+const filtersStore = props.filtersStore ?? useFiltersStore();
+const getFilters = (select: string) => [
+  ...(props.baseFilters ?? []),
+  ...(select === 'filtered' ? filtersStore.getFilters() : []),
+];
 const fileFormat = props.meta?.fileFormat === 'xlsx' ? 'xlsx' : 'csv';
 
 function formatCount(count: number) {
@@ -92,7 +100,7 @@ watch(open, (opened) => {
 });
 
 async function fetchCounts() {
-  const resourceId = coreStore.resource?.resourceId;
+  const resourceId = (props.listResource ?? coreStore.resource)?.resourceId;
   if (!resourceId) {
     return;
   }
@@ -103,8 +111,8 @@ async function fetchCounts() {
   });
   try {
     const [allResp, filteredResp] = await Promise.all([
-      countOnly([]),
-      countOnly(filtersStore.getFilters()),
+      countOnly(getFilters('all')),
+      countOnly(getFilters('filtered')),
     ]);
     allCount.value = allResp?.total ?? null;
     filteredCount.value = filteredResp?.total ?? null;
@@ -141,8 +149,8 @@ async function startExportJob(select: string) {
       path: `/plugin/${props.meta?.pluginInstanceId}/start-export-job`,
       method: 'POST',
       body: {
-        filters: select === 'filtered' ? filtersStore.getFilters() : [],
-        sort: filtersStore.getSort(),
+        filters: getFilters(select),
+        sort: filtersStore.getSort() ?? (props.filtersStore && []),
         selectedIds: select === 'selected' ? props.checkboxes : undefined,
         totalRows: await getTotalForSelection(select),
       },
@@ -182,8 +190,8 @@ async function exportFile(select: string) {
       path: `/plugin/${props.meta?.pluginInstanceId}/export-csv`,
       method: 'POST',
       body: {
-        filters: select === 'filtered' ? filtersStore.getFilters() : [],
-        sort: filtersStore.getSort(),
+        filters: getFilters(select),
+        sort: filtersStore.getSort() ?? (props.filtersStore && []),
         selectedIds: select === 'selected' ? props.checkboxes : undefined,
       }
     });
@@ -192,7 +200,7 @@ async function exportFile(select: string) {
       throw new Error(resp.error);
     }
 
-    const filenameBase = `export-${coreStore.resource?.resourceId}-${new Date().toISOString()}`;
+    const filenameBase = `export-${(props.listResource ?? coreStore.resource)?.resourceId}-${new Date().toISOString()}`;
     if (fileFormat === 'xlsx') {
       // exceljs is a CommonJS bundle: its API is the default export of the dynamic import
       const { default: ExcelJS } = await import('exceljs');

@@ -20,6 +20,8 @@ const SIZE_PROBE_ROWS = 20;
  */
 const RAM_OVERHEAD_FACTOR = 4;
 const DEFAULT_EXPORT_VIA_UPLOAD_BUFFER_SIZE_MB = 5;
+/** Databases limit the number of values in one query, SQLite to 32766. */
+const KEYS_PER_QUERY = 1000;
 
 const exportCsvBodySchema = z.object({
   filters: z.any(),
@@ -47,10 +49,19 @@ function isEmptyCell(value: unknown): boolean {
   return value === null || value === undefined || value === '';
 }
 
+/** '12.50' and '12.5' are the same decimal. The digits stay text, because a JS number rounds long values. */
+function trimDecimal(value: unknown): string {
+  return String(value).trim().replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+}
+
 /** JSON and array columns come back from the CSV parsed, so values are compared by content. */
 function importedValueIsUnchanged(imported: unknown, stored: unknown, type?: AdminForthDataTypes): boolean {
   if (isEmptyCell(imported) && isEmptyCell(stored)) {
     return true;
+  }
+  if (type === AdminForthDataTypes.DECIMAL && typeof stored === 'string' && !isEmptyCell(imported)) {
+    // a number comes from an Excel cell, which keeps 15 digits at most
+    return typeof imported === 'number' ? Number(stored) === imported : trimDecimal(imported) === trimDecimal(stored);
   }
   // Postgres returns BIGINT and NUMERIC as text
   const isNumber = typeof stored === 'number'
@@ -188,9 +199,9 @@ export default class ImportExport extends AdminForthPlugin {
    * the rows of their list (permission, row scope, readable columns), or plain reads when started
    * from code without a user.
    */
-  public recordsReader(adminUser?: AdminUser) {
+  public recordsReader(adminUser?: AdminUser, extra?: HttpExtra) {
     const resource = this.adminforth.resource(this.resourceConfig.resourceId);
-    return adminUser ? resource.asUser(adminUser) : resource;
+    return adminUser ? resource.asUser(adminUser, { meta: { requestBody: extra?.body }, extra }) : resource;
   }
 
   async modifyResourceConfig(adminforth: IAdminForth, resourceConfig: AdminForthResource) {
@@ -785,7 +796,10 @@ export default class ImportExport extends AdminForthPlugin {
         const oldRecord = recordId ? await connector.getRecordByPrimaryKey(resource, recordId) : null;
         if (oldRecord) {
           // before the cells are compared, or the result tells the values of records the user cannot see
-          if (adminUser && !(await this.recordsReader(adminUser).count(Filters.EQ(primaryKeyColumn!.name, recordId)))) {
+          const isThisRecord = Filters.EQ(primaryKeyColumn!.name, recordId);
+          // list hooks expect the list query in extra.body, not the imported data
+          const listExtra = extra && { ...extra, body: { filters: [isThisRecord], sort: [], limit: null, offset: 0 } };
+          if (adminUser && !(await this.recordsReader(adminUser, listExtra).count(isThisRecord))) {
             errors.push(`Record with ${primaryKeyColumn!.name} ${recordId} not found`);
             return;
           }
@@ -794,7 +808,8 @@ export default class ImportExport extends AdminForthPlugin {
           const updates = Object.fromEntries(
             Object.entries(row).filter(([field, value]) => {
               // a rounded key can belong to another record
-              const isRoundedKey = field === primaryKeyColumn!.name && !Number.isSafeInteger(value);
+              const isRoundedKey = field === primaryKeyColumn!.name && typeof value === 'number'
+                && !Number.isSafeInteger(value) && (Number.isInteger(value) || String(value).length > 15);
               return !importedValueIsUnchanged(value, oldRecord[field], isRoundedKey ? undefined : columnTypes.get(field));
             })
           );
@@ -894,15 +909,19 @@ export default class ImportExport extends AdminForthPlugin {
     const columns = this.getColumnNames(data);
     const rows = this.buildRowsFromData(data, columns, undefined, { coerceTypes: false });
 
-    const primaryKeys = rows
+    const primaryKeys = [...new Set(rows
       .map(row => primaryKeyColumn ? row[primaryKeyColumn.name] : undefined)
-      .filter(key => key !== undefined && key !== null && key !== '');
+      .filter(key => key !== undefined && key !== null && key !== ''))];
 
     if (primaryKeys.length === 0) {
       return { ok: true, total: rows.length, existingCount: 0, newCount: rows.length };
     }
 
-    const existingCount = await this.recordsReader(adminUser).count(Filters.IN(primaryKeyColumn!.name, primaryKeys));
+    let existingCount = 0;
+    for (let i = 0; i < primaryKeys.length; i += KEYS_PER_QUERY) {
+      existingCount += await this.recordsReader(adminUser)
+        .count(Filters.IN(primaryKeyColumn!.name, primaryKeys.slice(i, i + KEYS_PER_QUERY)));
+    }
 
     return {
       ok: true,
@@ -1025,6 +1044,11 @@ export default class ImportExport extends AdminForthPlugin {
         }
       }
       return val;
+    }
+
+    if (resourceCol.type === AdminForthDataTypes.TIME && typeof val === 'string') {
+      // Excel keeps a time cell as a time on the first day of its calendar
+      return val.replace(/^(?:1899-12-30|1904-01-01)T(.+?)(?:\.000)?Z$/, '$1');
     }
 
     return val;

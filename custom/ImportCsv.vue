@@ -69,11 +69,14 @@ defineExpose({
 const importProgress: Ref<boolean> = ref(false);
 const checkProgress: Ref<boolean> = ref(false);
 const confirmDialog = ref(null);
-const importStats = ref(null);
-const pendingData = ref<Record<string, unknown[]> | null>(null);
+const importStats = ref<any>(null);
+// express.json() refuses a body over 100 KB by default, so a bigger file is sent in parts
+const MAX_PART_BYTES = 80_000;
+let pendingParts: Record<string, unknown[]>[] = [];
 const props = defineProps({
   meta: Object,
   record: Object,
+  updateList: Function,
 });
 const fileFormat = props.meta?.fileFormat === 'xlsx' ? 'xlsx' : 'csv';
 // secondary actions first, the main (or destructive) action is the rightmost button
@@ -92,38 +95,52 @@ const computedButtons = computed(() => {
   return buttons.filter(button => button.visible !== false);
 });
 async function confirmImport(dialog) {
-  await postData(pendingData.value);
+  await postData();
   dialog.hide();
 }
 
-async function checkRecords(data: Record<string, unknown[]>) {
-  checkProgress.value = true;
-  const resp = await callAdminForthApi({
-    path: `/plugin/${props.meta.pluginInstanceId}/check-records`,
-    method: 'POST',
-    body: { data }
-  });
-  checkProgress.value = false;
-  return resp;
+// adds up the answers to all parts and stops at the first part the server did not accept
+async function sendParts(path: string) {
+  const sum = { ok: true, total: 0, existingCount: 0, newCount: 0, importedCount: 0, updatedCount: 0, errors: [] as string[] };
+  for (const data of pendingParts) {
+    const resp = await callAdminForthApi({
+      path: `/plugin/${props.meta.pluginInstanceId}/${path}`,
+      method: 'POST',
+      body: { data },
+      silentError: true,
+    });
+    if (!resp?.ok) {
+      const errors = resp?.errors ?? [resp?.error ?? t('The server did not accept the data. Check the connection, or the request size limit of the server if a row is very long.')];
+      return { ...sum, ok: false, errors: [...errors, ...sum.errors] };
+    }
+    sum.total += resp.total || 0;
+    sum.existingCount += resp.existingCount || 0;
+    sum.newCount += resp.newCount || 0;
+    sum.importedCount += resp.importedCount || 0;
+    sum.updatedCount += resp.updatedCount || 0;
+    sum.errors.push(...(resp.errors ?? []));
+  }
+  return sum;
 }
 
 async function confirmImportNewOnly(dialog) {
-  await postDataNewOnly(pendingData.value);
+  await postDataNewOnly();
   dialog.hide();
 }
 
-async function postData(data: Record<string, unknown[]>) {
+// an inline list passes its own reload function
+function refreshList() {
+  props.updateList ? props.updateList() : adminforth.list.refresh();
+}
+
+async function postData() {
   importProgress.value = true;
-  const resp = await callAdminForthApi({
-    path: `/plugin/${props.meta.pluginInstanceId}/import-csv`,
-    method: 'POST',
-    body: { data }
-  });
+  const resp = await sendParts('import-csv');
 
   importProgress.value = false;
 
   if (resp.importedCount > 0 || resp.updatedCount > 0) {
-    adminforth.list.refresh();
+    refreshList();
   }
   adminforth.alert({
     message: `Imported ${resp.importedCount || 0} records. Updated ${resp.updatedCount || 0} records. ${resp.errors?.length ? `First error: ${resp.errors[0]}` : ''}`,
@@ -135,17 +152,13 @@ async function postData(data: Record<string, unknown[]>) {
   adminforth.list.closeThreeDotsDropdown();
 }
 
-async function postDataNewOnly(data: Record<string, unknown[]>) {
+async function postDataNewOnly() {
   importProgress.value = true;
-  const resp = await callAdminForthApi({
-    path: `/plugin/${props.meta.pluginInstanceId}/import-csv-new-only`,
-    method: 'POST',
-    body: { data }
-  });
+  const resp = await sendParts('import-csv-new-only');
 
   importProgress.value = false;
   if (resp.importedCount > 0) {
-    adminforth.list.refresh();
+    refreshList();
   }
   adminforth.alert({
     message: `Imported ${resp.importedCount || 0} records. ${resp.errors?.length ? `First error: ${resp.errors[0]}` : ''}`,
@@ -155,18 +168,37 @@ async function postDataNewOnly(data: Record<string, unknown[]>) {
   adminforth.list.closeThreeDotsDropdown();
 }
 
+function splitIntoParts(rows: Record<string, unknown>[]) {
+  const columns = Object.keys(rows[0]);
+  const encoder = new TextEncoder();
+  const parts: Record<string, unknown[]>[] = [];
+  let partBytes = Infinity;
+  for (const row of rows) {
+    const values = columns.map(column => row[column]);
+    const rowBytes = encoder.encode(JSON.stringify(values)).length;
+    if (partBytes + rowBytes > MAX_PART_BYTES) {
+      parts.push(Object.fromEntries(columns.map(column => [column, []])));
+      partBytes = 0;
+    }
+    partBytes += rowBytes;
+    columns.forEach((column, i) => parts[parts.length - 1][column].push(values[i]));
+  }
+  return parts;
+}
+
 async function prepareImport(rows: Record<string, unknown>[], formatLabel: string) {
   if (rows.length === 0) {
     throw new Error(`No data rows found in ${formatLabel}`);
   }
 
-  const data: Record<string, unknown[]> = {};
-  Object.keys(rows[0]).forEach(column => {
-    data[column] = rows.map(row => row[column]);
-  });
-
-  pendingData.value = data;
-  importStats.value = await checkRecords(data);
+  pendingParts = splitIntoParts(rows);
+  checkProgress.value = true;
+  const stats = await sendParts('check-records');
+  checkProgress.value = false;
+  if (!stats.ok) {
+    throw new Error(stats.errors[0]);
+  }
+  importStats.value = stats;
   confirmDialog.value?.open();
 }
 

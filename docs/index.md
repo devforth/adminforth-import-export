@@ -134,6 +134,8 @@ An import writes every row the same way the create and edit forms would for the 
 
 Hooks and validation of the resource run for every imported row.
 
+The browser sends a big file in parts of about 80 KB, so the default body limit of `express.json()` (100 KB) is enough for a file of any size. Only a single row larger than that needs a higher limit, for example `app.use(express.json({ limit: '5mb' }))`. With the Audit Log plugin, every part is logged as its own `import` record.
+
 ## Transforming records before they are written
 
 `hooks.export.beforeWrite` is called with every batch of records right before they are serialized into the file. Records are passed as a mutable array, so the hook fills virtual columns, rewrites values, or drops rows:
