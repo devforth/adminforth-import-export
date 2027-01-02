@@ -29,7 +29,7 @@ So if you want to export big databases, use the `exportViaUpload` param. It uses
 To install the plugin:
 
 ```bash
-pnpm add @adminforth/import-export --save
+pnpm add @adminforth/import-export
 ```
 
 ## Setup
@@ -230,6 +230,8 @@ export default {
 }
 ```
 
+The finished file can be downloaded from the job window for two days, then the lifecycle rule that the S3 adapter adds to the bucket removes it. After that, run the export again.
+
 The upload mode supports the same `fileFormat` values as classic export. You can also tune memory usage and database read size:
 
 ```typescript
@@ -237,7 +239,7 @@ new ImportExport({
   exportViaUpload: {
     storageAdapter,
     bufferSizeMb: 10, // defaults to 5 MiB; minimum is 5 MiB
-    readChunkSize: 500, // defaults to 100 records
+    readChunkSize: 5000, // defaults to 1000 records
   },
 })
 ```

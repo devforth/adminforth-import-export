@@ -10,7 +10,7 @@ export const EXPORT_CSV_JOB_HANDLER_NAME = 'export_csv_job_handler';
 export const MINIMAL_BUFFER_SIZE_MB = 5;
 
 /** How many records are pulled from the database per iteration, unless overridden in plugin options. */
-export const DEFAULT_READ_CHUNK_SIZE = 100;
+export const DEFAULT_READ_CHUNK_SIZE = 1000;
 /** Minimal delay between two progress publications, to not spam websocket/db on fast datasets. */
 const PROGRESS_PUBLISH_INTERVAL_MS = 1000;
 /** Minimal delay between two checks whether the job was cancelled from UI. */
@@ -184,14 +184,15 @@ function buildStableSort(plugin: ImportExportPlugin, sort: IAdminForthSort[]): I
  * ✅Progress of the standard background-jobs UI is derived from the number of finished tasks, and
  * the whole export is a single task. So the percentage is published manually here.
  */
-async function publishProgress(plugin: ImportExportPlugin, jobId: string, percent: number): Promise<void> {
+async function publishProgress(plugin: ImportExportPlugin, jobId: string, percent: number, startedBy: AdminUser): Promise<void> {
   try {
     const backgroundJobsPlugin = getBackgroundJobsPlugin(plugin);
     const { resourceId } = getJobsResourceMeta(backgroundJobsPlugin);
     await plugin.adminforth.resource(resourceId).update(jobId, {
       [backgroundJobsPlugin.options.progressField]: percent,
     });
-    plugin.adminforth.websocket.publish('/background-jobs-job-update', { jobId, progress: percent });
+    plugin.adminforth.websocket.publish('/background-jobs-job-update', { jobId, progress: percent },
+      async (adminUser) => String(adminUser?.pk) === String(startedBy.pk));
   } catch (e) {
     console.error(`ImportExport: failed to publish progress for export job ${jobId}:`, e);
   }
@@ -242,7 +243,7 @@ export async function runExportCsvJob(
   if (!jobAdminUser) {
     throw new Error(`ImportExport: cannot resolve the user who started export job ${jobId}`);
   }
-  const reader = plugin.recordsReader(jobAdminUser);
+  const reader = plugin.recordsReader(jobAdminUser, undefined, { filters, sort });
 
   const contentType = isXlsx
     ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -338,7 +339,7 @@ export async function runExportCsvJob(
         await backgroundJobsPlugin.setJobStateField(jobId, 'exportedRows', exportedRows);
         if (estimatedTotal > 0) {
           // the estimate can be stale, so never let it reach 100% before the file is closed
-          await publishProgress(plugin, jobId, Math.min(99, Math.floor((exportedRows / estimatedTotal) * 100)));
+          await publishProgress(plugin, jobId, Math.min(99, Math.floor((exportedRows / estimatedTotal) * 100)), jobAdminUser);
         }
       }
 
@@ -450,6 +451,12 @@ export async function getExportDownloadUrl(
 
   const { storageAdapter } = plugin.options.exportViaUpload!;
   const url = await storageAdapter.getDownloadUrl(state.fileKey, DOWNLOAD_URL_EXPIRES_IN_SECONDS);
+  // the storage removes exported files after a while, only a clear "not found" stops the download
+  const firstByte = await fetch(url, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(5000) }).catch(() => null);
+  await firstByte?.body?.cancel().catch(() => {});
+  if (firstByte?.status === 404) {
+    return { ok: false, error: 'The file has expired, run the export again' };
+  }
 
   return { ok: true, url, fileName: state.fileName };
 }

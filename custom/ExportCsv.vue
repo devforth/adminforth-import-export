@@ -224,11 +224,11 @@ async function exportFile(select: string) {
     }
 
     adminforth.alert({
-      message: `Exported ${resp.exportedCount} item${resp.exportedCount > 1 ? 's' : ''} successfully. Check your downloads folder`,
+      message: t('Exported {count} item successfully. Check your downloads folder | Exported {count} items successfully. Check your downloads folder', resp.exportedCount),
     });
   } catch (error) {
     adminforth.alert({
-      message: error instanceof Error ? error.message : 'Export failed',
+      message: error instanceof Error ? error.message : t('Export failed'),
       variant: 'danger'
     });
   } finally {

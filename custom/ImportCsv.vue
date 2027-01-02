@@ -143,7 +143,11 @@ async function postData() {
     refreshList();
   }
   adminforth.alert({
-    message: `Imported ${resp.importedCount || 0} records. Updated ${resp.updatedCount || 0} records. ${resp.errors?.length ? `First error: ${resp.errors[0]}` : ''}`,
+    message: [
+      t('Imported {count} records.', { count: resp.importedCount || 0 }),
+      t('Updated {count} records.', { count: resp.updatedCount || 0 }),
+      resp.errors?.length ? t('First error: {error}', { error: resp.errors[0] }) : '',
+    ].join(' '),
     variant: resp.errors?.length ? (
       resp.importedCount || resp.updatedCount ? 'warning' : 'danger'
     ) : 'success'
@@ -161,7 +165,10 @@ async function postDataNewOnly() {
     refreshList();
   }
   adminforth.alert({
-    message: `Imported ${resp.importedCount || 0} records. ${resp.errors?.length ? `First error: ${resp.errors[0]}` : ''}`,
+    message: [
+      t('Imported {count} records.', { count: resp.importedCount || 0 }),
+      resp.errors?.length ? t('First error: {error}', { error: resp.errors[0] }) : '',
+    ].join(' '),
     variant: resp.errors?.length ? 'warning' : 'success'
   });
 
@@ -188,7 +195,7 @@ function splitIntoParts(rows: Record<string, unknown>[]) {
 
 async function prepareImport(rows: Record<string, unknown>[], formatLabel: string) {
   if (rows.length === 0) {
-    throw new Error(`No data rows found in ${formatLabel}`);
+    throw new Error(t('No data rows found in {format}', { format: formatLabel }));
   }
 
   pendingParts = splitIntoParts(rows);
@@ -208,7 +215,7 @@ async function readCsvText(file: File) {
   try {
     return new TextDecoder(bom === '255,254' ? 'utf-16le' : bom === '254,255' ? 'utf-16be' : 'utf-8', { fatal: true }).decode(bytes);
   } catch {
-    throw new Error('The file is not UTF-8. Save it as "CSV UTF-8" and try again.');
+    throw new Error(t('The file is not UTF-8. Save it as "CSV UTF-8" and try again.'));
   }
 }
 
@@ -224,7 +231,7 @@ async function parseCsv(file: File) {
   if (results.errors.length > 0) {
     const firstError = results.errors[0];
     const row = typeof firstError.row === 'number' ? firstError.row + 1 : '?';
-    throw new Error(`CSV parsing error at row ${row}: ${firstError.message || 'Unknown error'}`);
+    throw new Error(t('CSV parsing error at row {row}: {error}', { row, error: firstError.message || t('Unknown error') }));
   }
 
   await prepareImport(results.data, 'CSV');
@@ -265,7 +272,7 @@ async function parseXlsx(file: File) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await file.arrayBuffer());
   if (workbook.worksheets.length === 0) {
-    throw new Error('No worksheets found in Excel file');
+    throw new Error(t('No worksheets found in Excel file'));
   }
 
   const allRows: Record<string, unknown>[] = [];
@@ -277,12 +284,12 @@ async function parseXlsx(file: File) {
     }
     const columns = Object.keys(rows[0]);
     if (expectedColumns && columns.join('\0') !== expectedColumns.join('\0')) {
-      throw new Error(`Worksheet '${worksheet.name}' has different columns`);
+      throw new Error(t("Worksheet '{name}' has different columns", { name: worksheet.name }));
     }
     expectedColumns = columns;
     rows.forEach(row => allRows.push(row));
   }
-  await prepareImport(allRows, 'Excel file');
+  await prepareImport(allRows, t('Excel file'));
 }
 
 async function importFile() {
@@ -297,7 +304,7 @@ async function importFile() {
     try {
       const expectedExtension = `.${fileFormat}`;
       if (!file.name.toLowerCase().endsWith(expectedExtension)) {
-        throw new Error(`Unsupported file type. Select a ${expectedExtension} file.`);
+        throw new Error(t('Unsupported file type. Select a {extension} file.', { extension: expectedExtension }));
       }
       if (fileFormat === 'xlsx') {
         await parseXlsx(file);
@@ -306,7 +313,7 @@ async function importFile() {
       }
     } catch (error) {
       adminforth.alert({
-        message: error instanceof Error ? error.message : 'Failed to process import file',
+        message: error instanceof Error ? error.message : t('Failed to process import file'),
         variant: 'danger',
       });
     }

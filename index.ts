@@ -1,5 +1,5 @@
 import { AdminForthPlugin, suggestIfTypo, AdminForthFilterOperators, Filters, AdminForthDataTypes, rejectApiRawFilters, interpretResource, ActionCheckSource, AllowedActionsEnum } from "adminforth";
-import type { IAdminForth, IHttpServer, AdminForthResourceColumn, AdminForthComponentDeclaration, AdminForthResource, AdminUser, HttpExtra } from "adminforth";
+import type { IAdminForth, IHttpServer, AdminForthResourceColumn, AdminForthPageInjectionDeclaration, AdminForthResource, AdminUser, HttpExtra } from "adminforth";
 import type { BeforeExportWriteFunction, PluginOptions } from './types.js';
 import type BackgroundJobsPlugin from '@adminforth/background-jobs';
 import pLimit from 'p-limit';
@@ -59,6 +59,10 @@ function importedValueIsUnchanged(imported: unknown, stored: unknown, type?: Adm
   if (isEmptyCell(imported) && isEmptyCell(stored)) {
     return true;
   }
+  if (type === AdminForthDataTypes.DATE) {
+    // files exported with an older MySQL connector, and columns that are no DATE in the database, have the day with a time
+    [imported, stored] = [imported, stored].map((day) => JSON.parse(JSON.stringify(day ?? null).replace(/T00:00:00(\.000)?Z"$/, '"')));
+  }
   if (type === AdminForthDataTypes.DECIMAL && typeof stored === 'string' && !isEmptyCell(imported)) {
     // a number comes from an Excel cell, which keeps 15 digits at most
     return typeof imported === 'number' ? Number(stored) === imported : trimDecimal(imported) === trimDecimal(stored);
@@ -92,7 +96,7 @@ export default class ImportExport extends AdminForthPlugin {
     this.options = options;
   }
 
-  private isRowValid(row: Record<string, unknown>): string[] {
+  private isRowValid(row: Record<string, unknown>, oldRecord?: any): string[] {
     let errors = [];
     for (const col of Object.keys(row)) {
       const resourceCol = this.resourceConfig.columns.find(c => c.name === col);
@@ -103,7 +107,8 @@ export default class ImportExport extends AdminForthPlugin {
       if (resourceCol.backendOnly) {
         errors.push(`Column '${col}' is backend only and cannot be imported.`);
       }
-      if (resourceCol.enum && (!isEmptyCell(row[col]) || resourceCol.required?.create || resourceCol.required?.edit) && ![row[col]].flat().every(v => resourceCol.enum!.some(e => e.value === v))) {
+      // a stored value that has left the enum since stays importable, only a change to it is checked
+      if (resourceCol.enum && !(oldRecord && importedValueIsUnchanged(row[col], oldRecord[col], resourceCol.type)) && (!isEmptyCell(row[col]) || resourceCol.required?.create || resourceCol.required?.edit) && ![row[col]].flat().every(v => resourceCol.enum!.some(e => e.value === v))) {
         errors.push(`Column '${col}' has an enum of [${resourceCol.enum.map(e => e.label).join(', ')}] but got value '${row[col]}'.`);
       }
     }
@@ -199,9 +204,9 @@ export default class ImportExport extends AdminForthPlugin {
    * the rows of their list (permission, row scope, readable columns), or plain reads when started
    * from code without a user.
    */
-  public recordsReader(adminUser?: AdminUser, extra?: HttpExtra) {
+  public recordsReader(adminUser?: AdminUser, extra?: HttpExtra, requestBody: unknown = extra?.body) {
     const resource = this.adminforth.resource(this.resourceConfig.resourceId);
-    return adminUser ? resource.asUser(adminUser, { meta: { requestBody: extra?.body }, extra }) : resource;
+    return adminUser ? resource.asUser(adminUser, { meta: { requestBody }, extra }) : resource;
   }
 
   async modifyResourceConfig(adminforth: IAdminForth, resourceConfig: AdminForthResource) {
@@ -215,7 +220,7 @@ export default class ImportExport extends AdminForthPlugin {
     if (!resourceConfig.options.pageInjections.list.threeDotsDropdownItems) {
       resourceConfig.options.pageInjections.list.threeDotsDropdownItems = [];
     }
-    const dropdownItems = resourceConfig.options.pageInjections.list.threeDotsDropdownItems as AdminForthComponentDeclaration[];
+    const dropdownItems = resourceConfig.options.pageInjections.list.threeDotsDropdownItems as AdminForthPageInjectionDeclaration[];
     dropdownItems.push({
       file: this.componentPath('ExportCsv.vue'),
       meta: {
@@ -231,7 +236,12 @@ export default class ImportExport extends AdminForthPlugin {
         meta: {
           pluginInstanceId: this.pluginInstanceId,
           fileFormat: this.options.fileFormat ?? 'csv',
-        }
+        },
+        // the same answer as for the Create and Edit buttons of the core
+        isVisible: async ({ adminUser }) => {
+          const { allowedActions } = await interpretResource(adminUser, resourceConfig, {}, ActionCheckSource.DisplayButtons, adminforth);
+          return allowedActions.create === true || allowedActions.edit === true;
+        },
       });
     }
 
@@ -657,7 +667,7 @@ export default class ImportExport extends AdminForthPlugin {
     sort: any,
     adminUser?: AdminUser,
   ): Promise<{ totalRows: number; serializedMiB: number; ramMiB: number }> {
-    const reader = this.recordsReader(adminUser);
+    const reader = this.recordsReader(adminUser, undefined, { filters, sort });
     const [totalRows, probe] = await Promise.all([
       reader.count(filters),
       reader.list(filters, SIZE_PROBE_ROWS, 0, sort),
@@ -710,7 +720,7 @@ export default class ImportExport extends AdminForthPlugin {
         };
       }
 
-      records = await this.recordsReader(adminUser).list(filters, 1e6, 0, sort);
+      records = await this.recordsReader(adminUser, undefined, { filters, sort }).list(filters, 1e6, 0, sort);
     } catch (e) {
       return { ok: false, error: (e as Error).message };
     }
@@ -787,11 +797,6 @@ export default class ImportExport extends AdminForthPlugin {
 
     await Promise.all(rows.map((row) => limit(async () => {
       try {
-        const rowErrors = await this.isRowValid(row);
-        if (rowErrors.length > 0) {
-          errors.push(...rowErrors);
-          return;
-        }
         const recordId = primaryKeyColumn ? row[primaryKeyColumn.name] as string : undefined;
         const oldRecord = recordId ? await connector.getRecordByPrimaryKey(resource, recordId) : null;
         if (oldRecord) {
@@ -803,6 +808,13 @@ export default class ImportExport extends AdminForthPlugin {
             errors.push(`Record with ${primaryKeyColumn!.name} ${recordId} not found`);
             return;
           }
+        }
+        const rowErrors = await this.isRowValid(row, oldRecord);
+        if (rowErrors.length > 0) {
+          errors.push(...rowErrors);
+          return;
+        }
+        if (oldRecord) {
           // only the cells the file changes are written, so exported columns hidden from the edit
           // form, like the primary key or a creation date, pass when they come back unchanged
           const updates = Object.fromEntries(
@@ -868,11 +880,6 @@ export default class ImportExport extends AdminForthPlugin {
 
     await Promise.all(rows.map((row) => limit(async () => {
       try {
-        const rowErrors = await this.isRowValid(row);
-        if (rowErrors.length > 0) {
-          errors.push(...rowErrors);
-          return;
-        }
         if (primaryKeyColumn && row[primaryKeyColumn.name]) {
           const existingRecord = await this.adminforth.resource(this.resourceConfig.resourceId)
             .list([Filters.EQ(primaryKeyColumn.name, row[primaryKeyColumn.name])]);
@@ -880,6 +887,11 @@ export default class ImportExport extends AdminForthPlugin {
           if (existingRecord.length > 0) {
             return;
           }
+        }
+        const rowErrors = await this.isRowValid(row);
+        if (rowErrors.length > 0) {
+          errors.push(...rowErrors);
+          return;
         }
         const { error } = await this.importWriter({ adminUser, extra }).create(this.cellsOfNewRecord(row));
         if (error) {
@@ -919,7 +931,7 @@ export default class ImportExport extends AdminForthPlugin {
 
     let existingCount = 0;
     for (let i = 0; i < primaryKeys.length; i += KEYS_PER_QUERY) {
-      existingCount += await this.recordsReader(adminUser)
+      existingCount += await this.recordsReader(adminUser, undefined, { data })
         .count(Filters.IN(primaryKeyColumn!.name, primaryKeys.slice(i, i + KEYS_PER_QUERY)));
     }
 
@@ -1009,6 +1021,11 @@ export default class ImportExport extends AdminForthPlugin {
   private coerceValue(resourceCol: AdminForthResourceColumn | undefined, val: unknown): unknown {
     if (!resourceCol || val === '') {
       return val === '' && (resourceCol?.type === AdminForthDataTypes.JSON || resourceCol?.isArray?.enabled) ? null : val;
+    }
+
+    const enumItem = resourceCol.enum?.find((item) => String(item.value) === val);
+    if (enumItem) {
+      return enumItem.value;
     }
 
     if (
